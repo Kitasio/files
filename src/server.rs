@@ -1,12 +1,32 @@
 use axum::{routing::get, Router};
-use crate::handlers::home::home_handler;
+use std::sync::Arc;
+use std::path::PathBuf;
+use tower::ServiceBuilder;
+use crate::handlers::{home::home_handler, blob::{get_blob, head_blob, AppState}};
+use crate::middleware::cors::create_cors_layer;
+use crate::storage::FileSystemStorage;
 
 /// Creates and configures the application router with all routes.
 ///
 /// Currently includes:
 /// - GET "/" - Home page handler
+/// - GET "/:hash" - Get blob by SHA256 hash
+/// - HEAD "/:hash" - Get blob metadata by SHA256 hash
 pub fn create_router() -> Router {
-    Router::new().route("/", get(home_handler))
+    let storage_path = std::env::var("BLOSSOM_STORAGE_PATH")
+        .unwrap_or_else(|_| "./data/blobs".to_string());
+    
+    let storage = Arc::new(FileSystemStorage::new(PathBuf::from(storage_path)));
+    
+    let state = Arc::new(AppState {
+        storage: storage as Arc<dyn crate::storage::BlobStorage>,
+    });
+
+    Router::new()
+        .route("/", get(home_handler))
+        .route("/:hash", get(get_blob).head(head_blob))
+        .with_state(state)
+        .layer(ServiceBuilder::new().layer(create_cors_layer()))
 }
 
 /// Starts the HTTP server on 0.0.0.0:3000.
@@ -53,5 +73,16 @@ mod tests {
         
         response.assert_status_ok();
         assert!(response.text().contains("Hello World"));
+    }
+
+    #[tokio::test]
+    async fn test_cors_headers_on_home() {
+        let app = create_router();
+        let server = TestServer::new(app).expect("Failed to create test server");
+        
+        let response = server.get("/").await;
+        
+        response.assert_status_ok();
+        assert!(response.headers().contains_key("access-control-allow-origin"));
     }
 }

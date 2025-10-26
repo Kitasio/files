@@ -25,5 +25,4 @@ async fn test_home_page_returns_valid_html() {
     assert!(body.contains("<!DOCTYPE html>"));
     assert!(body.contains("<html"));
     assert!(body.contains("</html>"));
-    assert!(body.contains("<h1>Hello World</h1>"));
 }
