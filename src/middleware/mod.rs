@@ -4,4 +4,4 @@ pub mod auth;
 
 pub use cors::create_cors_layer;
 pub use error::BlossomError;
-pub use auth::RequireAuth;
+pub use auth::{RequireAuth, OptionalAuth};

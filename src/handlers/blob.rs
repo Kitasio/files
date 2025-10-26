@@ -11,7 +11,7 @@ use axum::http::Method;
 use std::sync::Arc;
 use crate::{
     middleware::error::BlossomError,
-    middleware::RequireAuth,
+    middleware::{RequireAuth, OptionalAuth},
     models::{blob::{BlobHash, BlobDescriptor}, auth::AuthVerb, AppConfig},
     storage::BlobStorage,
 };
@@ -24,9 +24,30 @@ pub struct AppState {
 pub async fn get_blob(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
+    auth: OptionalAuth,
 ) -> Result<Response, BlossomError> {
     let (hash, _extension) = BlobHash::parse_with_extension(&path)
         .map_err(|e| BlossomError::BadRequest(e))?;
+
+    // Check if auth is required for GET requests
+    if state.config.require_auth_for_get {
+        match &auth.event {
+            Some(event) => {
+                event.validate_verb(AuthVerb::Get)
+                    .map_err(|e| BlossomError::Unauthorized(e))?;
+                
+                if !state.config.is_authorized(event.pubkey()) {
+                    return Err(BlossomError::Unauthorized("Pubkey not authorized".to_string()));
+                }
+                
+                event.validate_for_get(Some(hash.as_str()), Some(&state.config.server_url))
+                    .map_err(|e| BlossomError::Unauthorized(e))?;
+            }
+            None => {
+                return Err(BlossomError::Unauthorized("Authorization required for GET requests".to_string()));
+            }
+        }
+    }
 
     let metadata = state.storage.metadata(&hash).await?;
     let data = state.storage.get(&hash).await?;
@@ -51,9 +72,30 @@ pub async fn get_blob(
 pub async fn head_blob(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,
+    auth: OptionalAuth,
 ) -> Result<Response, BlossomError> {
     let (hash, _extension) = BlobHash::parse_with_extension(&path)
         .map_err(|e| BlossomError::BadRequest(e))?;
+
+    // Check if auth is required for GET requests (HEAD uses same auth as GET)
+    if state.config.require_auth_for_get {
+        match &auth.event {
+            Some(event) => {
+                event.validate_verb(AuthVerb::Get)
+                    .map_err(|e| BlossomError::Unauthorized(e))?;
+                
+                if !state.config.is_authorized(event.pubkey()) {
+                    return Err(BlossomError::Unauthorized("Pubkey not authorized".to_string()));
+                }
+                
+                event.validate_for_get(Some(hash.as_str()), Some(&state.config.server_url))
+                    .map_err(|e| BlossomError::Unauthorized(e))?;
+            }
+            None => {
+                return Err(BlossomError::Unauthorized("Authorization required for HEAD requests".to_string()));
+            }
+        }
+    }
 
     let metadata = state.storage.metadata(&hash).await?;
 
@@ -110,21 +152,12 @@ pub async fn upload_blob(
         .and_then(|h| h.to_str().ok())
         .map(|s| s.to_string());
     
-    let metadata = state.storage.put(data, mime_type).await?;
-    
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    
-    let descriptor = BlobDescriptor::new(
+    let descriptor = state.storage.put_with_owner(
+        data,
+        mime_type,
+        auth.event.pubkey(),
         &state.config.server_url,
-        &hash,
-        metadata.size,
-        metadata.mime_type,
-        now,
-        None,
-    );
+    ).await?;
     
     Ok(Json(descriptor))
 }
@@ -154,6 +187,16 @@ pub async fn delete_blob(
     state.storage.delete(&hash).await?;
     
     Ok(StatusCode::OK)
+}
+
+pub async fn list_blobs(
+    State(state): State<Arc<AppState>>,
+    Path(pubkey): Path<String>,
+) -> Result<Json<Vec<BlobDescriptor>>, BlossomError> {
+    let blobs = state.storage.list_by_pubkey(&pubkey).await
+        .map_err(|e| BlossomError::InternalError(e.to_string()))?;
+    
+    Ok(Json(blobs))
 }
 
 #[cfg(test)]

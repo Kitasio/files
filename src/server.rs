@@ -2,7 +2,7 @@ use axum::{routing::{get, put}, Router};
 use std::sync::Arc;
 use std::path::PathBuf;
 use tower::ServiceBuilder;
-use crate::handlers::{home::home_handler, blob::{get_blob, head_blob, upload_blob, delete_blob, AppState}};
+use crate::handlers::{home::home_handler, blob::{get_blob, head_blob, upload_blob, delete_blob, list_blobs, AppState}};
 use crate::middleware::cors::create_cors_layer;
 use crate::models::AppConfig;
 use crate::storage::FileSystemStorage;
@@ -29,6 +29,7 @@ pub fn create_router() -> Router {
     Router::new()
         .route("/", get(home_handler))
         .route("/upload", put(upload_blob))
+        .route("/list/:pubkey", get(list_blobs))
         .route("/:hash", 
             get(get_blob)
             .head(head_blob)

@@ -9,6 +9,10 @@ pub struct RequireAuth {
     pub event: AuthorizationEvent,
 }
 
+pub struct OptionalAuth {
+    pub event: Option<AuthorizationEvent>,
+}
+
 #[axum::async_trait]
 impl<S> FromRequestParts<S> for RequireAuth
 where
@@ -35,6 +39,37 @@ where
             .map_err(|e| BlossomError::Unauthorized(e))?;
 
         Ok(RequireAuth { event })
+    }
+}
+
+#[axum::async_trait]
+impl<S> FromRequestParts<S> for OptionalAuth
+where
+    S: Send + Sync,
+{
+    type Rejection = BlossomError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let auth_header = match parts.headers.get(header::AUTHORIZATION) {
+            Some(header) => header,
+            None => return Ok(OptionalAuth { event: None }),
+        };
+
+        let auth_str = auth_header
+            .to_str()
+            .map_err(|_| BlossomError::Unauthorized("Invalid Authorization header".to_string()))?;
+
+        let base64_event = auth_str
+            .strip_prefix("Nostr ")
+            .ok_or(BlossomError::Unauthorized("Invalid Authorization scheme, expected 'Nostr <base64>'".to_string()))?;
+
+        let event = AuthorizationEvent::from_base64(base64_event)
+            .map_err(|e| BlossomError::Unauthorized(e))?;
+
+        event.validate_basic()
+            .map_err(|e| BlossomError::Unauthorized(e))?;
+
+        Ok(OptionalAuth { event: Some(event) })
     }
 }
 

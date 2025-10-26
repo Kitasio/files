@@ -1,8 +1,10 @@
-use crate::models::blob::{BlobHash, BlobMetadata};
+use crate::models::blob::{BlobHash, BlobMetadata, BlobDescriptor};
 use std::path::PathBuf;
 use tokio::fs;
 use tokio::io::AsyncReadExt;
 use async_trait::async_trait;
+use std::collections::HashMap;
+use tokio::sync::RwLock;
 
 #[async_trait]
 pub trait BlobStorage: Send + Sync {
@@ -11,6 +13,8 @@ pub trait BlobStorage: Send + Sync {
     async fn metadata(&self, hash: &BlobHash) -> Result<BlobMetadata, StorageError>;
     async fn put(&self, data: Vec<u8>, mime_type: Option<String>) -> Result<BlobMetadata, StorageError>;
     async fn delete(&self, hash: &BlobHash) -> Result<(), StorageError>;
+    async fn put_with_owner(&self, data: Vec<u8>, mime_type: Option<String>, owner_pubkey: &str, server_url: &str) -> Result<BlobDescriptor, StorageError>;
+    async fn list_by_pubkey(&self, pubkey: &str) -> Result<Vec<BlobDescriptor>, StorageError>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -33,11 +37,16 @@ pub enum StorageError {
 
 pub struct FileSystemStorage {
     base_path: PathBuf,
+    // In-memory metadata tracking: hash -> (pubkey, BlobDescriptor)
+    metadata_db: RwLock<HashMap<String, (String, BlobDescriptor)>>,
 }
 
 impl FileSystemStorage {
     pub fn new(base_path: PathBuf) -> Self {
-        Self { base_path }
+        Self {
+            base_path,
+            metadata_db: RwLock::new(HashMap::new()),
+        }
     }
 
     fn get_blob_path(&self, hash: &BlobHash) -> PathBuf {
@@ -133,7 +142,50 @@ impl BlobStorage for FileSystemStorage {
             }
         })?;
         
+        // Remove from metadata tracking
+        let mut db = self.metadata_db.write().await;
+        db.remove(hash.as_str());
+        
         Ok(())
+    }
+
+    async fn put_with_owner(&self, data: Vec<u8>, mime_type: Option<String>, owner_pubkey: &str, server_url: &str) -> Result<BlobDescriptor, StorageError> {
+        let metadata = self.put(data, mime_type).await?;
+        
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        
+        let descriptor = BlobDescriptor::new(
+            server_url,
+            &metadata.hash,
+            metadata.size,
+            metadata.mime_type,
+            now,
+            None,
+        );
+        
+        // Store metadata with owner
+        let mut db = self.metadata_db.write().await;
+        db.insert(
+            metadata.hash.to_string(),
+            (owner_pubkey.to_string(), descriptor.clone()),
+        );
+        
+        Ok(descriptor)
+    }
+
+    async fn list_by_pubkey(&self, pubkey: &str) -> Result<Vec<BlobDescriptor>, StorageError> {
+        let db = self.metadata_db.read().await;
+        
+        let descriptors: Vec<BlobDescriptor> = db
+            .values()
+            .filter(|(owner, _)| owner == pubkey)
+            .map(|(_, desc)| desc.clone())
+            .collect();
+        
+        Ok(descriptors)
     }
 }
 
