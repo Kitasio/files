@@ -1,5 +1,5 @@
 use axum_test::TestServer;
-use files::{
+use blossom_server::{
     handlers::blob::AppState,
     models::{blob::BlobHash, AppConfig},
     storage::FileSystemStorage,
@@ -9,8 +9,8 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::fs;
 use tower::ServiceBuilder;
-use files::middleware::cors::create_cors_layer;
-use files::handlers::blob::{get_blob, head_blob};
+use blossom_server::middleware::cors::create_cors_layer;
+use blossom_server::handlers::blob::{get_blob, head_blob};
 
 async fn create_test_server() -> (TestServer, TempDir, String) {
     let temp_dir = TempDir::new().unwrap();
@@ -42,7 +42,7 @@ async fn create_test_server() -> (TestServer, TempDir, String) {
     };
 
     let state = Arc::new(AppState {
-        storage: Arc::new(storage) as Arc<dyn files::storage::BlobStorage>,
+        storage: Arc::new(storage) as Arc<dyn blossom_server::storage::BlobStorage>,
         config,
     });
 

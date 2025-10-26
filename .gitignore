@@ -1,3 +1,10 @@
 /target
 .env
+*.db
+*.db-shm
+*.db-wal
+tor_data/
+blossom-server/data/
+blossom-gateway/tor_data/
+.env
 data/

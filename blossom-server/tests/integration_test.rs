@@ -1,5 +1,5 @@
 use axum_test::TestServer;
-use files::create_router;
+use blossom_server::create_router;
 
 #[tokio::test]
 async fn test_full_server_integration() {

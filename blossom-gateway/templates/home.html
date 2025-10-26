@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blossom Gateway - Clearnet to Tor Bridge</title>
+    <script src="https://unpkg.com/nostr-tools@2/lib/nostr.bundle.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { 
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+            background: #f5f5f5;
+            line-height: 1.6;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1, h2 { margin-bottom: 1rem; }
+        h1 { color: #1a202c; }
+        h2 { color: #2d3748; font-size: 1.5rem; }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: background 0.2s;
+            margin-right: 0.5rem;
+        }
+        button:hover { background: #2563eb; }
+        button:disabled { background: #94a3b8; cursor: not-allowed; }
+        button.danger { background: #dc2626; }
+        button.danger:hover { background: #b91c1c; }
+        button.small {
+            padding: 0.5rem 1rem;
+            font-size: 0.9rem;
+        }
+        input[type="file"] { 
+            margin-bottom: 1rem; 
+            display: block; 
+            padding: 0.5rem;
+            border: 2px dashed #cbd5e0;
+            border-radius: 4px;
+            width: 100%;
+        }
+        .blob-list { display: grid; gap: 1rem; margin-top: 1rem; }
+        .blob-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            background: #f8f9fa;
+            border-radius: 4px;
+            border: 1px solid #e2e8f0;
+        }
+        .blob-info { flex: 1; }
+        .blob-info strong { 
+            color: #1a202c;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        .blob-info small { 
+            color: #64748b;
+            display: block;
+            margin-top: 0.25rem;
+        }
+        .blob-info a {
+            color: #3b82f6;
+            text-decoration: none;
+            margin-right: 1rem;
+        }
+        .blob-info a:hover { text-decoration: underline; }
+        .thumbnail {
+            max-width: 120px;
+            max-height: 120px;
+            border-radius: 4px;
+            margin-right: 1rem;
+            object-fit: cover;
+        }
+        .blob-item.with-thumbnail {
+            display: grid;
+            grid-template-columns: 120px 1fr auto;
+            gap: 1rem;
+        }
+        .preview-image {
+            max-width: 100%;
+            max-height: 400px;
+            border-radius: 4px;
+            margin-top: 0.5rem;
+        }
+        .error { 
+            color: #dc2626; 
+            margin-top: 1rem;
+            padding: 0.75rem;
+            background: #fee2e2;
+            border-radius: 4px;
+        }
+        .success { 
+            color: #16a34a; 
+            margin-top: 1rem;
+            padding: 0.75rem;
+            background: #dcfce7;
+            border-radius: 4px;
+        }
+        .warning {
+            color: #d97706;
+            padding: 0.75rem;
+            background: #fef3c7;
+            border-radius: 4px;
+            margin-bottom: 1rem;
+        }
+        .info {
+            color: #0284c7;
+            padding: 0.75rem;
+            background: #e0f2fe;
+            border-radius: 4px;
+        }
+        #status { min-height: 1.5rem; }
+        .loading {
+            display: inline-block;
+            width: 1rem;
+            height: 1rem;
+            border: 2px solid #cbd5e0;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        code {
+            background: #f1f5f9;
+            padding: 0.2rem 0.4rem;
+            border-radius: 3px;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid #cbd5e0;
+            border-radius: 4px;
+            font-family: monospace;
+            margin-bottom: 0.5rem;
+        }
+        .server-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            background: #8b5cf6;
+            color: white;
+            border-radius: 12px;
+            font-size: 0.85rem;
+            margin-left: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>🌸 Blossom Gateway <span class="server-badge">🧅 Tor Bridge</span></h1>
+        <p>Clearnet gateway to Tor-based Blossom servers</p>
+        <div class="info" style="margin-top: 1rem;">
+            <strong>What is this?</strong><br>
+            This gateway connects you to Blossom blob storage servers running on the Tor network.
+            Upload and manage files on decentralized Tor hidden services without installing Tor yourself.
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>🧅 Server Configuration</h2>
+        <p style="margin-bottom: 1rem; color: #64748b;">
+            Enter the Tor onion address of a Blossom server:
+        </p>
+        <input type="text" id="serverUrl" placeholder="http://youronionaddress.onion:3000" value="">
+        <div id="serverStatus"></div>
+        <p style="margin-top: 1rem; color: #64748b; font-size: 0.9rem;">
+            💡 <strong>Tip:</strong> This gateway proxies all requests through Tor to the server you specify above.
+        </p>
+    </div>
+
+    <div class="card">
+        <h2>🔑 Connect Wallet</h2>
+        <p style="margin-bottom: 1rem; color: #64748b;">
+            Connect your Nostr wallet extension (like Alby, nos2x, or Flamingo) to interact with this server.
+        </p>
+        <button id="connectBtn" onclick="connectWallet()">Connect NIP-07 Extension</button>
+        <div id="walletStatus"></div>
+    </div>
+
+    <div class="card">
+        <h2>📤 Upload File</h2>
+        <div class="warning" id="uploadWarning" style="display: none;">
+            Your public key must be authorized on this server to upload files.
+        </div>
+        <input type="file" id="fileInput" disabled />
+        <button onclick="uploadFile()" id="uploadBtn" disabled>Upload File</button>
+        <div id="uploadStatus"></div>
+    </div>
+
+    <div class="card">
+        <h2>📁 Browse Files</h2>
+        <p style="margin-bottom: 1rem; color: #64748b;">
+            Enter a SHA256 hash to view or download a file:
+        </p>
+        <input type="text" id="hashInput" placeholder="Enter SHA256 hash (64 hex characters)" 
+               style="width: 100%; padding: 0.75rem; border: 1px solid #cbd5e0; border-radius: 4px; font-family: monospace;">
+        <button onclick="viewFile()" style="margin-top: 0.5rem;">View File</button>
+        <div id="viewStatus" style="margin-top: 1rem;"></div>
+    </div>
+
+    <div class="card">
+        <h2>📋 My Uploads</h2>
+        <p style="margin-bottom: 1rem; color: #64748b;">
+            View all files you've uploaded to this server:
+        </p>
+        <button onclick="listMyBlobs()" id="listBtn" disabled>List My Uploads</button>
+        <div id="listStatus" style="margin-top: 1rem;"></div>
+        <div id="blobList" class="blob-list"></div>
+    </div>
+
+    <script>
+        let pubkey = null;
+        const nostrTools = window.NostrTools;
+        
+        // Load server URL from localStorage or use default
+        function getServerUrl() {
+            const saved = localStorage.getItem('blossomServerUrl');
+            if (saved) return saved;
+            
+            // Try to get from backend
+            return document.getElementById('serverUrl').value || '';
+        }
+        
+        function saveServerUrl() {
+            const url = document.getElementById('serverUrl').value.trim();
+            if (url) {
+                localStorage.setItem('blossomServerUrl', url);
+                document.getElementById('serverStatus').innerHTML = 
+                    '<div class="success" style="margin-top: 0.5rem;">✓ Server URL saved</div>';
+                setTimeout(() => {
+                    document.getElementById('serverStatus').innerHTML = '';
+                }, 2000);
+            }
+        }
+        
+        // Auto-save on blur
+        document.addEventListener('DOMContentLoaded', () => {
+            const serverInput = document.getElementById('serverUrl');
+            const saved = localStorage.getItem('blossomServerUrl');
+            if (saved) {
+                serverInput.value = saved;
+            }
+            
+            serverInput.addEventListener('blur', saveServerUrl);
+            serverInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    saveServerUrl();
+                }
+            });
+        });
+
+        async function connectWallet() {
+            if (!window.nostr) {
+                document.getElementById('walletStatus').innerHTML = 
+                    '<div class="error">Please install a Nostr extension like Alby, nos2x, or Flamingo</div>';
+                return;
+            }
+            
+            try {
+                pubkey = await window.nostr.getPublicKey();
+                document.getElementById('walletStatus').innerHTML = 
+                    `<div class="success">✓ Connected<br>Public Key: <code>${pubkey}</code></div>`;
+                document.getElementById('uploadBtn').disabled = false;
+                document.getElementById('fileInput').disabled = false;
+                document.getElementById('listBtn').disabled = false;
+                document.getElementById('connectBtn').disabled = true;
+                document.getElementById('uploadWarning').style.display = 'block';
+            } catch (e) {
+                document.getElementById('walletStatus').innerHTML = 
+                    `<div class="error">Failed to connect: ${e.message}</div>`;
+            }
+        }
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+            if (!file) {
+                alert('Please select a file');
+                return;
+            }
+
+            const statusDiv = document.getElementById('uploadStatus');
+            statusDiv.innerHTML = '<div class="info"><span class="loading"></span> Reading file...</div>';
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const uint8Array = new Uint8Array(arrayBuffer);
+                
+                const hashBuffer = await crypto.subtle.digest('SHA-256', uint8Array);
+                const hashArray = Array.from(new Uint8Array(hashBuffer));
+                const hash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+                
+                statusDiv.innerHTML = `<div class="info">Hash: <code>${hash}</code><br><span class="loading"></span> Creating authorization event...</div>`;
+                
+                const now = Math.floor(Date.now() / 1000) - 5; // 5 seconds in the past to avoid clock sync issues
+                const event = {
+                    kind: 24242,
+                    created_at: now,
+                    tags: [
+                        ['t', 'upload'],
+                        ['x', hash],
+                        ['expiration', String(now + 3600)]
+                    ],
+                    content: `Upload ${file.name}`
+                };
+                
+                const signedEvent = await window.nostr.signEvent(event);
+                const authHeader = 'Nostr ' + btoa(JSON.stringify(signedEvent));
+                
+                statusDiv.innerHTML = `<div class="info"><span class="loading"></span> Uploading ${file.name}...</div>`;
+                
+                const response = await fetch('/upload', {
+                    method: 'PUT',
+                    headers: {
+                        'Authorization': authHeader,
+                        'Content-Type': file.type || 'application/octet-stream'
+                    },
+                    body: uint8Array
+                });
+                
+                if (response.ok) {
+                    const descriptor = await response.json();
+                    statusDiv.innerHTML = `<div class="success">✓ Upload successful!<br>
+                        URL: <a href="${descriptor.url}" target="_blank">${descriptor.url}</a><br>
+                        SHA256: <code>${descriptor.sha256}</code><br>
+                        Size: ${(descriptor.size / 1024).toFixed(2)} KB<br>
+                        Type: ${descriptor.type}</div>`;
+                    fileInput.value = '';
+                    // Refresh the list if it's visible
+                    if (document.getElementById('blobList').children.length > 0) {
+                        listMyBlobs();
+                    }
+                } else {
+                    const reason = response.headers.get('X-Reason') || await response.text() || 'Unknown error';
+                    statusDiv.innerHTML = `<div class="error">Upload failed: ${reason}</div>`;
+                }
+            } catch (e) {
+                statusDiv.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+            }
+        }
+
+        async function createGetAuthHeader(hash) {
+            if (!pubkey) return null;
+            
+            try {
+                const now = Math.floor(Date.now() / 1000) - 5; // 5 seconds in the past to avoid clock sync issues
+                const event = {
+                    kind: 24242,
+                    created_at: now,
+                    tags: [
+                        ['t', 'get'],
+                        ['x', hash],
+                        ['expiration', String(now + 3600)]
+                    ],
+                    content: `Get ${hash.substring(0, 12)}...`
+                };
+                
+                const signedEvent = await window.nostr.signEvent(event);
+                return 'Nostr ' + btoa(JSON.stringify(signedEvent));
+            } catch (e) {
+                console.error('Failed to create auth header:', e);
+                return null;
+            }
+        }
+
+        async function viewFile() {
+            const hash = document.getElementById('hashInput').value.trim();
+            const statusDiv = document.getElementById('viewStatus');
+            
+            if (!hash) {
+                statusDiv.innerHTML = '<div class="error">Please enter a hash</div>';
+                return;
+            }
+            
+            if (hash.length !== 64 || !/^[0-9a-fA-F]+$/.test(hash)) {
+                statusDiv.innerHTML = '<div class="error">Invalid hash format (must be 64 hex characters)</div>';
+                return;
+            }
+            
+            statusDiv.innerHTML = '<div class="info"><span class="loading"></span> Checking file...</div>';
+            
+            try {
+                // Try HEAD request with auth if available
+                const authHeader = await createGetAuthHeader(hash);
+                const headers = authHeader ? { 'Authorization': authHeader } : {};
+                
+                const response = await fetch(`/${hash}`, { 
+                    method: 'HEAD',
+                    headers 
+                });
+                
+                if (response.ok) {
+                    const contentType = response.headers.get('Content-Type');
+                    const contentLength = response.headers.get('Content-Length');
+                    const sizeKB = (parseInt(contentLength) / 1024).toFixed(2);
+                    
+                    const isImage = contentType && contentType.startsWith('image/');
+                    
+                    statusDiv.innerHTML = `<div class="success">✓ File found!<br>
+                        Type: ${contentType}<br>
+                        Size: ${sizeKB} KB<br>
+                        <div style="margin-top: 0.5rem;">
+                            <button class="small" onclick="openFileInViewer('${hash}', '${contentType}')">View File</button>
+                            <button class="small" onclick="downloadFile('${hash}')">Download</button>
+                            ${pubkey ? `<button class="danger small" onclick="deleteFile('${hash}')">Delete</button>` : ''}
+                        </div>
+                    </div>`;
+                    
+                    // Show preview if it's an image
+                    if (isImage) {
+                        statusDiv.innerHTML += '<div id="preview-' + hash + '" style="margin-top: 1rem;"></div>';
+                        loadImagePreview(hash, 'preview-' + hash);
+                    }
+                } else {
+                    const reason = response.headers.get('X-Reason') || 'File not found';
+                    statusDiv.innerHTML = `<div class="error">${reason}</div>`;
+                }
+            } catch (e) {
+                statusDiv.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+            }
+        }
+
+        async function openFileInViewer(hash, contentType) {
+            const authHeader = await createGetAuthHeader(hash);
+            
+            if (!authHeader) {
+                // No auth available, try direct link
+                window.open(`/${hash}`, '_blank');
+                return;
+            }
+            
+            // Fetch with auth and create blob URL
+            try {
+                const response = await fetch(`/${hash}`, {
+                    headers: { 'Authorization': authHeader }
+                });
+                
+                if (!response.ok) {
+                    alert('Failed to load file: ' + (response.headers.get('X-Reason') || 'Unknown error'));
+                    return;
+                }
+                
+                const blob = await response.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                window.open(blobUrl, '_blank');
+                
+                // Clean up blob URL after a delay
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+            } catch (e) {
+                alert('Error loading file: ' + e.message);
+            }
+        }
+
+        async function downloadFile(hash) {
+            const authHeader = await createGetAuthHeader(hash);
+            
+            if (!authHeader) {
+                // No auth available, try direct link
+                window.location.href = `/${hash}`;
+                return;
+            }
+            
+            // Fetch with auth and trigger download
+            try {
+                const response = await fetch(`/${hash}`, {
+                    headers: { 'Authorization': authHeader }
+                });
+                
+                if (!response.ok) {
+                    alert('Failed to download file: ' + (response.headers.get('X-Reason') || 'Unknown error'));
+                    return;
+                }
+                
+                const blob = await response.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = blobUrl;
+                a.download = hash.substring(0, 12);
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(blobUrl);
+            } catch (e) {
+                alert('Error downloading file: ' + e.message);
+            }
+        }
+
+        async function deleteFile(hash) {
+            if (!pubkey) {
+                alert('Please connect your wallet first');
+                return;
+            }
+            
+            if (!confirm('Are you sure you want to delete this file?')) return;
+            
+            const statusDiv = document.getElementById('viewStatus');
+            statusDiv.innerHTML = '<div class="info"><span class="loading"></span> Deleting file...</div>';
+            
+            try {
+                const now = Math.floor(Date.now() / 1000) - 5; // 5 seconds in the past to avoid clock sync issues
+                const event = {
+                    kind: 24242,
+                    created_at: now,
+                    tags: [
+                        ['t', 'delete'],
+                        ['x', hash],
+                        ['expiration', String(now + 3600)]
+                    ],
+                    content: `Delete ${hash.substring(0, 12)}...`
+                };
+                
+                const signedEvent = await window.nostr.signEvent(event);
+                const authHeader = 'Nostr ' + btoa(JSON.stringify(signedEvent));
+                
+                const response = await fetch(`/${hash}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': authHeader }
+                });
+                
+                if (response.ok) {
+                    statusDiv.innerHTML = '<div class="success">✓ File deleted successfully</div>';
+                    document.getElementById('hashInput').value = '';
+                } else {
+                    const reason = response.headers.get('X-Reason') || await response.text() || 'Unknown error';
+                    statusDiv.innerHTML = `<div class="error">Delete failed: ${reason}</div>`;
+                }
+            } catch (e) {
+                statusDiv.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+            }
+        }
+
+        async function loadImagePreview(hash, containerId) {
+            const authHeader = await createGetAuthHeader(hash);
+            
+            try {
+                const response = await fetch(`/${hash}`, {
+                    headers: authHeader ? { 'Authorization': authHeader } : {}
+                });
+                
+                if (!response.ok) return;
+                
+                const blob = await response.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                
+                const container = document.getElementById(containerId);
+                if (container) {
+                    const img = document.createElement('img');
+                    img.src = blobUrl;
+                    img.className = 'preview-image';
+                    img.onload = () => URL.revokeObjectURL(blobUrl);
+                    container.appendChild(img);
+                }
+            } catch (e) {
+                console.error('Failed to load image preview:', e);
+            }
+        }
+
+        async function listMyBlobs() {
+            if (!pubkey) {
+                alert('Please connect your wallet first');
+                return;
+            }
+
+            const statusDiv = document.getElementById('listStatus');
+            const blobListDiv = document.getElementById('blobList');
+            
+            statusDiv.innerHTML = '<div class="info"><span class="loading"></span> Loading your uploads...</div>';
+            blobListDiv.innerHTML = '';
+            
+            try {
+                const response = await fetch(`/list/${pubkey}`);
+                
+                if (response.ok) {
+                    const blobs = await response.json();
+                    
+                    if (blobs.length === 0) {
+                        statusDiv.innerHTML = '<div class="info">No uploads found for your public key.</div>';
+                        return;
+                    }
+                    
+                    statusDiv.innerHTML = `<div class="success">✓ Found ${blobs.length} upload${blobs.length > 1 ? 's' : ''}</div>`;
+                    
+                    // Sort by uploaded timestamp (most recent first)
+                    blobs.sort((a, b) => b.uploaded - a.uploaded);
+                    
+                    blobListDiv.innerHTML = blobs.map(blob => {
+                        const date = new Date(blob.uploaded * 1000).toLocaleString();
+                        const sizeKB = (blob.size / 1024).toFixed(2);
+                        const shortHash = blob.sha256.substring(0, 12) + '...';
+                        const isImage = blob.type && blob.type.startsWith('image/');
+                        
+                        return `
+                            <div class="blob-item ${isImage ? 'with-thumbnail' : ''}" id="blob-${blob.sha256}">
+                                ${isImage ? `<div id="thumb-${blob.sha256}"></div>` : ''}
+                                <div class="blob-info">
+                                    <strong>${shortHash}</strong>
+                                    <small>Type: ${blob.type} | Size: ${sizeKB} KB | Uploaded: ${date}</small>
+                                    <div style="margin-top: 0.5rem;">
+                                        <button class="small" onclick="openFileInViewer('${blob.sha256}', '${blob.type}')">View</button>
+                                        <button class="small" onclick="downloadFile('${blob.sha256}')">Download</button>
+                                    </div>
+                                </div>
+                                <button class="danger small" onclick="deleteBlobFromList('${blob.sha256}')">Delete</button>
+                            </div>
+                        `;
+                    }).join('');
+                    
+                    // Load thumbnails for images
+                    blobs.forEach(blob => {
+                        if (blob.type && blob.type.startsWith('image/')) {
+                            loadImageThumbnail(blob.sha256);
+                        }
+                    });
+                } else {
+                    const reason = response.headers.get('X-Reason') || 'Failed to fetch uploads';
+                    statusDiv.innerHTML = `<div class="error">${reason}</div>`;
+                }
+            } catch (e) {
+                statusDiv.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+            }
+        }
+
+        async function loadImageThumbnail(hash) {
+            const authHeader = await createGetAuthHeader(hash);
+            
+            try {
+                const response = await fetch(`/${hash}`, {
+                    headers: authHeader ? { 'Authorization': authHeader } : {}
+                });
+                
+                if (!response.ok) return;
+                
+                const blob = await response.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                
+                const container = document.getElementById(`thumb-${hash}`);
+                if (container) {
+                    const img = document.createElement('img');
+                    img.src = blobUrl;
+                    img.className = 'thumbnail';
+                    img.onload = () => URL.revokeObjectURL(blobUrl);
+                    img.onerror = () => {
+                        URL.revokeObjectURL(blobUrl);
+                        container.innerHTML = '<div style="width: 120px; height: 120px; background: #f1f5f9; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: #94a3b8;">No preview</div>';
+                    };
+                    container.appendChild(img);
+                }
+            } catch (e) {
+                console.error('Failed to load thumbnail:', e);
+            }
+        }
+
+        async function deleteBlobFromList(hash) {
+            if (!confirm('Are you sure you want to delete this file?')) return;
+            
+            const statusDiv = document.getElementById('listStatus');
+            statusDiv.innerHTML = '<div class="info"><span class="loading"></span> Deleting file...</div>';
+            
+            try {
+                const now = Math.floor(Date.now() / 1000) - 5; // 5 seconds in the past to avoid clock sync issues
+                const event = {
+                    kind: 24242,
+                    created_at: now,
+                    tags: [
+                        ['t', 'delete'],
+                        ['x', hash],
+                        ['expiration', String(now + 3600)]
+                    ],
+                    content: `Delete ${hash.substring(0, 12)}...`
+                };
+                
+                const signedEvent = await window.nostr.signEvent(event);
+                const authHeader = 'Nostr ' + btoa(JSON.stringify(signedEvent));
+                
+                const response = await fetch(`/${hash}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': authHeader }
+                });
+                
+                if (response.ok) {
+                    statusDiv.innerHTML = '<div class="success">✓ File deleted successfully</div>';
+                    // Refresh the list
+                    listMyBlobs();
+                } else {
+                    const reason = response.headers.get('X-Reason') || await response.text() || 'Unknown error';
+                    statusDiv.innerHTML = `<div class="error">Delete failed: ${reason}</div>`;
+                }
+            } catch (e) {
+                statusDiv.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+            }
+        }
+
+        // Auto-connect if extension is available
+        if (window.nostr) {
+            setTimeout(() => {
+                if (!pubkey) {
+                    document.getElementById('walletStatus').innerHTML = 
+                        '<div class="info">Nostr extension detected. Click "Connect" to start.</div>';
+                }
+            }, 500);
+        }
+    </script>
+</body>
+</html>

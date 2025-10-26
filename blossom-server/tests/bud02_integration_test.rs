@@ -1,5 +1,5 @@
 use axum_test::TestServer;
-use files::{
+use blossom_server::{
     handlers::blob::{AppState, upload_blob, delete_blob, get_blob, list_blobs},
     models::{blob::{BlobHash, BlobDescriptor}, AppConfig, NostrEvent},
     storage::FileSystemStorage,
@@ -8,7 +8,7 @@ use axum::{routing::{put, get}, Router, http::StatusCode};
 use std::sync::Arc;
 use tempfile::TempDir;
 use tower::ServiceBuilder;
-use files::middleware::cors::create_cors_layer;
+use blossom_server::middleware::cors::create_cors_layer;
 use base64::{Engine as _, engine::general_purpose};
 use std::time::{SystemTime, UNIX_EPOCH};
 use bytes::Bytes;
@@ -32,7 +32,7 @@ async fn create_test_server() -> (TestServer, TempDir, AppConfig) {
     };
 
     let state = Arc::new(AppState {
-        storage: Arc::new(storage) as Arc<dyn files::storage::BlobStorage>,
+        storage: Arc::new(storage) as Arc<dyn blossom_server::storage::BlobStorage>,
         config: config.clone(),
     });
 
@@ -340,7 +340,7 @@ async fn create_test_server_with_auth_for_get() -> (TestServer, TempDir, AppConf
     };
 
     let state = Arc::new(AppState {
-        storage: Arc::new(storage) as Arc<dyn files::storage::BlobStorage>,
+        storage: Arc::new(storage) as Arc<dyn blossom_server::storage::BlobStorage>,
         config: config.clone(),
     });
 
