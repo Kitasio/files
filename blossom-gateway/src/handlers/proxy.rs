@@ -5,6 +5,7 @@ use axum::{
     response::Response,
 };
 use bytes::Bytes;
+use serde_json::Value;
 
 use crate::{models::Config, tor::TorClient};
 
@@ -68,9 +69,10 @@ pub async fn proxy_upload(
         })?;
     
     tracing::info!("✓ Got response from Tor server, status: {}", response.status());
+    tracing::info!("📋 Response headers: {:?}", response.headers());
     
-    // Convert reqwest::Response to axum::Response
-    convert_reqwest_response(response).await
+    // Convert reqwest::Response to axum::Response with URL rewriting
+    convert_reqwest_response_with_url_rewrite(response).await
 }
 
 /// Proxy GET requests for blobs
@@ -192,7 +194,7 @@ pub async fn proxy_list(Path(pubkey): Path<String>) -> Result<Response, (StatusC
     
     tracing::info!("✓ Got response from Tor server, status: {}", response.status());
     
-    convert_reqwest_response(response).await
+    convert_reqwest_response_with_url_rewrite(response).await
 }
 
 /// Convert reqwest::Response to axum::Response
@@ -228,4 +230,195 @@ async fn convert_reqwest_response(
     *response.headers_mut() = headers;
     
     Ok(response)
+}
+
+/// Convert reqwest::Response to axum::Response with URL rewriting
+async fn convert_reqwest_response_with_url_rewrite(
+    reqwest_response: reqwest::Response,
+) -> Result<Response, (StatusCode, String)> {
+    let status = reqwest_response.status();
+    let headers = reqwest_response.headers().clone();
+    
+    // Get body bytes
+    let body_bytes = reqwest_response
+        .bytes()
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("Failed to read response body: {}", e),
+            )
+        })?;
+    
+    // Log response body from onion service
+    tracing::info!("📦 Response body size: {} bytes", body_bytes.len());
+    if let Ok(body_str) = std::str::from_utf8(&body_bytes) {
+        tracing::info!("📄 Response body from onion service:\n{}", body_str);
+    } else {
+        tracing::warn!("⚠️  Response body is not valid UTF-8 (binary data)");
+    }
+    
+    // Check if response is JSON and rewrite URLs if needed
+    let is_json = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.contains("application/json"))
+        .unwrap_or(false);
+    
+    let final_body = if is_json && status.is_success() {
+        let rewritten = rewrite_urls_in_json(&body_bytes)
+            .unwrap_or_else(|| body_bytes.to_vec());
+        
+        // Log the rewritten body
+        if let Ok(rewritten_str) = std::str::from_utf8(&rewritten) {
+            tracing::info!("🔄 Rewritten response body:\n{}", rewritten_str);
+        }
+        
+        rewritten
+    } else {
+        body_bytes.to_vec()
+    };
+    
+    // Build axum response
+    let mut response = Response::builder()
+        .status(status)
+        .body(Body::from(final_body))
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to build response: {}", e),
+            )
+        })?;
+    
+    // Copy headers
+    *response.headers_mut() = headers;
+    
+    Ok(response)
+}
+
+/// Rewrite .onion URLs to gateway URLs in JSON responses
+fn rewrite_urls_in_json(body: &[u8]) -> Option<Vec<u8>> {
+    let config = Config::from_env();
+    rewrite_urls_in_json_with_config(body, &config.default_server_url, &config.gateway_url)
+}
+
+/// Rewrite .onion URLs to gateway URLs in JSON responses (with explicit config)
+fn rewrite_urls_in_json_with_config(body: &[u8], onion_url: &str, gateway_url: &str) -> Option<Vec<u8>> {
+    // Parse JSON
+    let mut json: Value = serde_json::from_slice(body).ok()?;
+    
+    // Recursively rewrite URLs
+    rewrite_urls_recursive(&mut json, onion_url, gateway_url);
+    
+    // Serialize back to JSON
+    serde_json::to_vec(&json).ok()
+}
+
+/// Recursively rewrite URLs in JSON values
+fn rewrite_urls_recursive(value: &mut Value, onion_url: &str, gateway_url: &str) {
+    match value {
+        Value::String(s) => {
+            // Replace onion URL with gateway URL
+            if s.starts_with(onion_url) {
+                *s = s.replace(onion_url, gateway_url);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                rewrite_urls_recursive(item, onion_url, gateway_url);
+            }
+        }
+        Value::Object(obj) => {
+            for (_key, val) in obj.iter_mut() {
+                rewrite_urls_recursive(val, onion_url, gateway_url);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rewrite_urls_in_blob_descriptor() {
+        let json_input = r#"{
+            "url": "http://test.onion:3000/abc123.jpg",
+            "sha256": "abc123",
+            "size": 1024,
+            "type": "image/jpeg",
+            "uploaded": 1234567890
+        }"#;
+        
+        let result = rewrite_urls_in_json_with_config(
+            json_input.as_bytes(),
+            "http://test.onion:3000",
+            "http://gateway.example.com"
+        ).unwrap();
+        let result_json: Value = serde_json::from_slice(&result).unwrap();
+        
+        assert_eq!(
+            result_json["url"].as_str().unwrap(),
+            "http://gateway.example.com/abc123.jpg"
+        );
+        assert_eq!(result_json["sha256"].as_str().unwrap(), "abc123");
+    }
+
+    #[test]
+    fn test_rewrite_urls_in_array_of_descriptors() {
+        let json_input = r#"[
+            {
+                "url": "http://test.onion:3000/file1.pdf",
+                "sha256": "hash1",
+                "size": 2048,
+                "type": "application/pdf",
+                "uploaded": 1234567890
+            },
+            {
+                "url": "http://test.onion:3000/file2.png",
+                "sha256": "hash2",
+                "size": 4096,
+                "type": "image/png",
+                "uploaded": 1234567891
+            }
+        ]"#;
+        
+        let result = rewrite_urls_in_json_with_config(
+            json_input.as_bytes(),
+            "http://test.onion:3000",
+            "http://gateway.example.com"
+        ).unwrap();
+        let result_json: Value = serde_json::from_slice(&result).unwrap();
+        
+        assert_eq!(
+            result_json[0]["url"].as_str().unwrap(),
+            "http://gateway.example.com/file1.pdf"
+        );
+        assert_eq!(
+            result_json[1]["url"].as_str().unwrap(),
+            "http://gateway.example.com/file2.png"
+        );
+    }
+
+    #[test]
+    fn test_rewrite_urls_preserves_non_matching_urls() {
+        let json_input = r#"{
+            "url": "http://other-server.com/file.jpg",
+            "sha256": "abc123"
+        }"#;
+        
+        let result = rewrite_urls_in_json_with_config(
+            json_input.as_bytes(),
+            "http://test.onion:3000",
+            "http://gateway.example.com"
+        ).unwrap();
+        let result_json: Value = serde_json::from_slice(&result).unwrap();
+        
+        // URL should remain unchanged
+        assert_eq!(
+            result_json["url"].as_str().unwrap(),
+            "http://other-server.com/file.jpg"
+        );
+    }
 }

@@ -125,6 +125,7 @@ For maximum privacy:
 |----------|---------|-------------|
 | `GATEWAY_HOST` | `127.0.0.1` | Bind address |
 | `GATEWAY_PORT` | `3001` | Listen port |
+| `GATEWAY_URL` | `http://{HOST}:{PORT}` | Public clearnet URL (used for URL rewriting) |
 | `DEFAULT_SERVER_URL` | (required) | Default .onion server URL |
 
 ### Tor Configuration
