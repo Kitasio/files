@@ -21,6 +21,8 @@ http-body-util = "0.1"
 thiserror = "1.0"
 infer = "0.16"
 async-trait = "0.1"
+nostr = "0.35"
+dotenvy = "0.15"
 
 [dev-dependencies]
 axum-test = "15"

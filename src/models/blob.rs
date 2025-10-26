@@ -1,5 +1,6 @@
 use sha2::{Sha256, Digest};
 use std::fmt;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobHash(String);
@@ -86,6 +87,45 @@ impl BlobMetadata {
         }
 
         "application/octet-stream".to_string()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlobDescriptor {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+    #[serde(rename = "type")]
+    pub mime_type: String,
+    pub uploaded: i64,
+}
+
+impl BlobDescriptor {
+    pub fn new(
+        server_url: &str,
+        hash: &BlobHash,
+        size: u64,
+        mime_type: String,
+        uploaded: i64,
+        extension: Option<&str>,
+    ) -> Self {
+        let ext = extension
+            .or_else(|| {
+                mime_guess::get_mime_extensions_str(&mime_type)
+                    .and_then(|exts| exts.first().copied())
+            })
+            .map(|e| format!(".{}", e))
+            .unwrap_or_default();
+        
+        let url = format!("{}/{}{}", server_url.trim_end_matches('/'), hash, ext);
+        
+        Self {
+            url,
+            sha256: hash.to_string(),
+            size,
+            mime_type,
+            uploaded,
+        }
     }
 }
 

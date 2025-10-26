@@ -2,7 +2,7 @@ use askama::Template;
 
 /// Template for the home page.
 ///
-/// Renders the home.html template which displays a "Hello World" message.
+/// Renders the home.html template which displays the Blossom file server interface.
 #[derive(Template)]
 #[template(path = "home.html")]
 pub struct HomeTemplate;
@@ -19,9 +19,9 @@ mod tests {
     }
 
     #[test]
-    fn test_home_template_contains_hello_world() {
+    fn test_home_template_contains_blossom() {
         let template = HomeTemplate;
         let rendered = template.render().expect("Failed to render template");
-        assert!(rendered.contains("Hello World"));
+        assert!(rendered.contains("Blossom"));
     }
 }

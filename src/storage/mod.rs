@@ -9,6 +9,8 @@ pub trait BlobStorage: Send + Sync {
     async fn get(&self, hash: &BlobHash) -> Result<Vec<u8>, StorageError>;
     async fn has(&self, hash: &BlobHash) -> Result<bool, StorageError>;
     async fn metadata(&self, hash: &BlobHash) -> Result<BlobMetadata, StorageError>;
+    async fn put(&self, data: Vec<u8>, mime_type: Option<String>) -> Result<BlobMetadata, StorageError>;
+    async fn delete(&self, hash: &BlobHash) -> Result<(), StorageError>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -21,6 +23,12 @@ pub enum StorageError {
     
     #[error("Invalid hash: {0}")]
     InvalidHash(String),
+    
+    #[error("Upload failed: {0}")]
+    UploadFailed(String),
+    
+    #[error("Delete failed: {0}")]
+    DeleteFailed(String),
 }
 
 pub struct FileSystemStorage {
@@ -98,6 +106,34 @@ impl BlobStorage for FileSystemStorage {
         );
 
         Ok(BlobMetadata::new(hash.clone(), size, mime_type))
+    }
+
+    async fn put(&self, data: Vec<u8>, mime_type: Option<String>) -> Result<BlobMetadata, StorageError> {
+        let hash = BlobHash::from_bytes(&data);
+        let path = self.get_blob_path(&hash);
+        
+        fs::create_dir_all(path.parent().unwrap()).await?;
+        fs::write(&path, &data).await?;
+        
+        let detected_mime = mime_type.unwrap_or_else(|| {
+            BlobMetadata::detect_mime_type(None, Some(&data))
+        });
+        
+        Ok(BlobMetadata::new(hash, data.len() as u64, detected_mime))
+    }
+
+    async fn delete(&self, hash: &BlobHash) -> Result<(), StorageError> {
+        let path = self.get_blob_path(hash);
+        
+        fs::remove_file(&path).await.map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                StorageError::NotFound(hash.to_string())
+            } else {
+                StorageError::Io(e)
+            }
+        })?;
+        
+        Ok(())
     }
 }
 

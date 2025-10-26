@@ -1,7 +1,7 @@
 use axum_test::TestServer;
 use files::{
     handlers::blob::AppState,
-    models::blob::BlobHash,
+    models::{blob::BlobHash, AppConfig},
     storage::FileSystemStorage,
 };
 use axum::{routing::get, Router, http::{StatusCode, Method}};
@@ -28,8 +28,17 @@ async fn create_test_server() -> (TestServer, TempDir, String) {
     fs::create_dir_all(blob_path.parent().unwrap()).await.unwrap();
     fs::write(&blob_path, test_data).await.unwrap();
 
+    let config = AppConfig {
+        storage_path: temp_dir.path().to_string_lossy().to_string(),
+        allowed_pubkeys: vec!["test_pubkey".to_string()].into_iter().collect(),
+        server_url: "http://localhost:3000".to_string(),
+        require_auth_for_get: false,
+        max_upload_size: 104857600,
+    };
+
     let state = Arc::new(AppState {
         storage: Arc::new(storage) as Arc<dyn files::storage::BlobStorage>,
+        config,
     });
 
     let app = Router::new()

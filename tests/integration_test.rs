@@ -9,7 +9,7 @@ async fn test_full_server_integration() {
     let response = server.get("/").await;
     
     response.assert_status_ok();
-    response.assert_text_contains("Hello World");
+    response.assert_text_contains("Blossom");
 }
 
 #[tokio::test]

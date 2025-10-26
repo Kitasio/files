@@ -52,6 +52,8 @@ impl From<StorageError> for BlossomError {
             StorageError::NotFound(hash) => BlossomError::NotFound(format!("Blob not found: {}", hash)),
             StorageError::InvalidHash(msg) => BlossomError::InternalError(msg),
             StorageError::Io(e) => BlossomError::InternalError(format!("IO error: {}", e)),
+            StorageError::UploadFailed(msg) => BlossomError::InternalError(format!("Upload failed: {}", msg)),
+            StorageError::DeleteFailed(msg) => BlossomError::InternalError(format!("Delete failed: {}", msg)),
         }
     }
 }

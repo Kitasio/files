@@ -20,7 +20,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_home_handler_contains_hello_world() {
+    async fn test_home_handler_contains_blossom() {
         let response = home_handler().await.into_response();
         let (parts, body) = response.into_parts();
         
@@ -31,6 +31,6 @@ mod tests {
             .expect("Body is not valid UTF-8");
         
         assert_eq!(parts.status, StatusCode::OK);
-        assert!(body_str.contains("Hello World"));
+        assert!(body_str.contains("Blossom"));
     }
 }

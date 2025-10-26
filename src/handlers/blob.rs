@@ -2,19 +2,23 @@ use axum::{
     extract::{Path, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
+    Json,
 };
+use bytes::Bytes;
 
 #[cfg(test)]
 use axum::http::Method;
 use std::sync::Arc;
 use crate::{
     middleware::error::BlossomError,
-    models::blob::BlobHash,
+    middleware::RequireAuth,
+    models::{blob::{BlobHash, BlobDescriptor}, auth::AuthVerb, AppConfig},
     storage::BlobStorage,
 };
 
 pub struct AppState {
     pub storage: Arc<dyn BlobStorage>,
+    pub config: AppConfig,
 }
 
 pub async fn get_blob(
@@ -70,6 +74,88 @@ pub async fn head_blob(
     Ok((StatusCode::OK, headers).into_response())
 }
 
+pub async fn upload_blob(
+    State(state): State<Arc<AppState>>,
+    auth: RequireAuth,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<BlobDescriptor>, BlossomError> {
+    auth.event.validate_verb(AuthVerb::Upload)
+        .map_err(|e| BlossomError::Unauthorized(e))?;
+    
+    if !state.config.is_authorized(auth.event.pubkey()) {
+        return Err(BlossomError::Unauthorized("Pubkey not authorized".to_string()));
+    }
+    
+    if body.len() > state.config.max_upload_size as usize {
+        return Err(BlossomError::BadRequest(format!(
+            "File too large: {} bytes (max: {} bytes)",
+            body.len(),
+            state.config.max_upload_size
+        )));
+    }
+    
+    let data = body.to_vec();
+    let hash = BlobHash::from_bytes(&data);
+    let x_tags = auth.event.event.get_x_tags();
+    
+    if !x_tags.contains(&hash.to_string()) {
+        return Err(BlossomError::Unauthorized(
+            "Hash does not match x tag in authorization event".to_string()
+        ));
+    }
+    
+    let mime_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .map(|s| s.to_string());
+    
+    let metadata = state.storage.put(data, mime_type).await?;
+    
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    
+    let descriptor = BlobDescriptor::new(
+        &state.config.server_url,
+        &hash,
+        metadata.size,
+        metadata.mime_type,
+        now,
+        None,
+    );
+    
+    Ok(Json(descriptor))
+}
+
+pub async fn delete_blob(
+    State(state): State<Arc<AppState>>,
+    Path(path): Path<String>,
+    auth: RequireAuth,
+) -> Result<StatusCode, BlossomError> {
+    let (hash, _) = BlobHash::parse_with_extension(&path)
+        .map_err(|e| BlossomError::BadRequest(e))?;
+    
+    auth.event.validate_verb(AuthVerb::Delete)
+        .map_err(|e| BlossomError::Unauthorized(e))?;
+    
+    if !state.config.is_authorized(auth.event.pubkey()) {
+        return Err(BlossomError::Unauthorized("Pubkey not authorized".to_string()));
+    }
+    
+    let x_tags = auth.event.event.get_x_tags();
+    if !x_tags.contains(&hash.to_string()) {
+        return Err(BlossomError::Unauthorized(
+            "Hash does not match x tag in authorization event".to_string()
+        ));
+    }
+    
+    state.storage.delete(&hash).await?;
+    
+    Ok(StatusCode::OK)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,8 +181,17 @@ mod tests {
         fs::create_dir_all(blob_path.parent().unwrap()).await.unwrap();
         fs::write(&blob_path, test_data).await.unwrap();
 
+        let config = AppConfig {
+            storage_path: temp_dir.path().to_string_lossy().to_string(),
+            allowed_pubkeys: vec!["test_pubkey".to_string()].into_iter().collect(),
+            server_url: "http://localhost:3000".to_string(),
+            require_auth_for_get: false,
+            max_upload_size: 104857600,
+        };
+
         let state = Arc::new(AppState {
             storage: Arc::new(storage),
+            config,
         });
 
         let app = Router::new()

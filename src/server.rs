@@ -1,9 +1,10 @@
-use axum::{routing::get, Router};
+use axum::{routing::{get, put}, Router};
 use std::sync::Arc;
 use std::path::PathBuf;
 use tower::ServiceBuilder;
-use crate::handlers::{home::home_handler, blob::{get_blob, head_blob, AppState}};
+use crate::handlers::{home::home_handler, blob::{get_blob, head_blob, upload_blob, delete_blob, AppState}};
 use crate::middleware::cors::create_cors_layer;
+use crate::models::AppConfig;
 use crate::storage::FileSystemStorage;
 
 /// Creates and configures the application router with all routes.
@@ -12,19 +13,27 @@ use crate::storage::FileSystemStorage;
 /// - GET "/" - Home page handler
 /// - GET "/:hash" - Get blob by SHA256 hash
 /// - HEAD "/:hash" - Get blob metadata by SHA256 hash
+/// - PUT "/upload" - Upload blob with authorization
+/// - DELETE "/:hash" - Delete blob with authorization
 pub fn create_router() -> Router {
-    let storage_path = std::env::var("BLOSSOM_STORAGE_PATH")
-        .unwrap_or_else(|_| "./data/blobs".to_string());
+    let config = AppConfig::from_env().expect("Failed to load configuration from .env");
     
-    let storage = Arc::new(FileSystemStorage::new(PathBuf::from(storage_path)));
+    let storage_path = PathBuf::from(&config.storage_path);
+    let storage = Arc::new(FileSystemStorage::new(storage_path));
     
     let state = Arc::new(AppState {
         storage: storage as Arc<dyn crate::storage::BlobStorage>,
+        config,
     });
 
     Router::new()
         .route("/", get(home_handler))
-        .route("/:hash", get(get_blob).head(head_blob))
+        .route("/upload", put(upload_blob))
+        .route("/:hash", 
+            get(get_blob)
+            .head(head_blob)
+            .delete(delete_blob)
+        )
         .with_state(state)
         .layer(ServiceBuilder::new().layer(create_cors_layer()))
 }
@@ -72,7 +81,7 @@ mod tests {
         let response = server.get("/").await;
         
         response.assert_status_ok();
-        assert!(response.text().contains("Hello World"));
+        assert!(response.text().contains("Blossom"));
     }
 
     #[tokio::test]
