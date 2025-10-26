@@ -1,0 +1,26 @@
+# Build artifacts
+target/
+**/target/
+
+# Environment files
+.env
+**/.env
+
+# Database files
+*.db
+*.db-shm
+*.db-wal
+
+# Tor data
+tor_data/
+**/tor_data/
+
+# Data directories
+data/
+blossom-server/data/
+
+# Git
+.git/
+
+# Fly.io
+**/fly.toml
