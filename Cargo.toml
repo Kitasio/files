@@ -23,6 +23,7 @@ infer = "0.16"
 async-trait = "0.1"
 nostr = "0.35"
 dotenvy = "0.15"
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
 
 [dev-dependencies]
 axum-test = "15"

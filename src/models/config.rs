@@ -4,6 +4,7 @@ use nostr::key::PublicKey;
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub storage_path: String,
+    pub metadata_db_path: String,
     pub allowed_pubkeys: HashSet<String>,
     pub server_url: String,
     pub require_auth_for_get: bool,
@@ -16,6 +17,9 @@ impl AppConfig {
         
         let storage_path = std::env::var("BLOSSOM_STORAGE_PATH")
             .unwrap_or_else(|_| "./data/blobs".to_string());
+        
+        let metadata_db_path = std::env::var("METADATA_DB_PATH")
+            .unwrap_or_else(|_| "./data/metadata.db".to_string());
         
         let server_url = std::env::var("SERVER_URL")
             .unwrap_or_else(|_| "http://localhost:3000".to_string());
@@ -37,6 +41,7 @@ impl AppConfig {
         
         Ok(Self {
             storage_path,
+            metadata_db_path,
             allowed_pubkeys,
             server_url,
             require_auth_for_get,
@@ -124,6 +129,7 @@ mod tests {
     fn test_is_authorized() {
         let config = AppConfig {
             storage_path: "./data".to_string(),
+            metadata_db_path: "./data/metadata.db".to_string(),
             allowed_pubkeys: vec![
                 "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d".to_string()
             ].into_iter().collect(),

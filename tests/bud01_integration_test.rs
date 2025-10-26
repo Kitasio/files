@@ -14,7 +14,11 @@ use files::handlers::blob::{get_blob, head_blob};
 
 async fn create_test_server() -> (TestServer, TempDir, String) {
     let temp_dir = TempDir::new().unwrap();
-    let storage = FileSystemStorage::new(temp_dir.path().to_path_buf());
+    let db_path = temp_dir.path().join("test.db");
+    let storage = FileSystemStorage::new_with_db(
+        temp_dir.path().to_path_buf(),
+        db_path.to_str().unwrap()
+    ).await.unwrap();
     storage.ensure_directories().await.unwrap();
 
     let test_data = b"BUD-01 compliance test data";
@@ -30,6 +34,7 @@ async fn create_test_server() -> (TestServer, TempDir, String) {
 
     let config = AppConfig {
         storage_path: temp_dir.path().to_string_lossy().to_string(),
+        metadata_db_path: db_path.to_string_lossy().to_string(),
         allowed_pubkeys: vec!["test_pubkey".to_string()].into_iter().collect(),
         server_url: "http://localhost:3000".to_string(),
         require_auth_for_get: false,

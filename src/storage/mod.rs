@@ -3,8 +3,10 @@ use std::path::PathBuf;
 use tokio::fs;
 use tokio::io::AsyncReadExt;
 use async_trait::async_trait;
-use std::collections::HashMap;
-use tokio::sync::RwLock;
+use std::sync::Arc;
+
+mod metadata;
+use metadata::MetadataDb;
 
 #[async_trait]
 pub trait BlobStorage: Send + Sync {
@@ -14,7 +16,7 @@ pub trait BlobStorage: Send + Sync {
     async fn put(&self, data: Vec<u8>, mime_type: Option<String>) -> Result<BlobMetadata, StorageError>;
     async fn delete(&self, hash: &BlobHash) -> Result<(), StorageError>;
     async fn put_with_owner(&self, data: Vec<u8>, mime_type: Option<String>, owner_pubkey: &str, server_url: &str) -> Result<BlobDescriptor, StorageError>;
-    async fn list_by_pubkey(&self, pubkey: &str) -> Result<Vec<BlobDescriptor>, StorageError>;
+    async fn list_by_pubkey(&self, pubkey: &str, server_url: &str) -> Result<Vec<BlobDescriptor>, StorageError>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -37,16 +39,24 @@ pub enum StorageError {
 
 pub struct FileSystemStorage {
     base_path: PathBuf,
-    // In-memory metadata tracking: hash -> (pubkey, BlobDescriptor)
-    metadata_db: RwLock<HashMap<String, (String, BlobDescriptor)>>,
+    metadata_db: Arc<MetadataDb>,
 }
 
 impl FileSystemStorage {
-    pub fn new(base_path: PathBuf) -> Self {
-        Self {
+    pub fn new(_base_path: PathBuf) -> Self {
+        // For backward compatibility, create in-memory database
+        // This will be deprecated - use new_with_db instead
+        panic!("FileSystemStorage::new() is deprecated. Use new_with_db() instead.");
+    }
+    
+    pub async fn new_with_db(base_path: PathBuf, db_path: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let metadata_db = MetadataDb::new(db_path).await?;
+        metadata_db.initialize().await?;
+        
+        Ok(Self {
             base_path,
-            metadata_db: RwLock::new(HashMap::new()),
-        }
+            metadata_db: Arc::new(metadata_db),
+        })
     }
 
     fn get_blob_path(&self, hash: &BlobHash) -> PathBuf {
@@ -142,9 +152,10 @@ impl BlobStorage for FileSystemStorage {
             }
         })?;
         
-        // Remove from metadata tracking
-        let mut db = self.metadata_db.write().await;
-        db.remove(hash.as_str());
+        // Remove from metadata database
+        self.metadata_db.delete(hash.as_str())
+            .await
+            .map_err(|e| StorageError::DeleteFailed(e.to_string()))?;
         
         Ok(())
     }
@@ -157,6 +168,15 @@ impl BlobStorage for FileSystemStorage {
             .unwrap()
             .as_secs() as i64;
         
+        // Store metadata in database
+        self.metadata_db.insert_blob(
+            metadata.hash.as_str(),
+            owner_pubkey,
+            metadata.size,
+            &metadata.mime_type,
+            now,
+        ).await.map_err(|e| StorageError::UploadFailed(e.to_string()))?;
+        
         let descriptor = BlobDescriptor::new(
             server_url,
             &metadata.hash,
@@ -166,26 +186,13 @@ impl BlobStorage for FileSystemStorage {
             None,
         );
         
-        // Store metadata with owner
-        let mut db = self.metadata_db.write().await;
-        db.insert(
-            metadata.hash.to_string(),
-            (owner_pubkey.to_string(), descriptor.clone()),
-        );
-        
         Ok(descriptor)
     }
 
-    async fn list_by_pubkey(&self, pubkey: &str) -> Result<Vec<BlobDescriptor>, StorageError> {
-        let db = self.metadata_db.read().await;
-        
-        let descriptors: Vec<BlobDescriptor> = db
-            .values()
-            .filter(|(owner, _)| owner == pubkey)
-            .map(|(_, desc)| desc.clone())
-            .collect();
-        
-        Ok(descriptors)
+    async fn list_by_pubkey(&self, pubkey: &str, server_url: &str) -> Result<Vec<BlobDescriptor>, StorageError> {
+        self.metadata_db.list_by_pubkey(pubkey, server_url)
+            .await
+            .map_err(|e| StorageError::UploadFailed(e.to_string()))
     }
 }
 
@@ -196,7 +203,11 @@ mod tests {
 
     async fn create_test_storage() -> (FileSystemStorage, TempDir) {
         let temp_dir = TempDir::new().unwrap();
-        let storage = FileSystemStorage::new(temp_dir.path().to_path_buf());
+        let db_path = temp_dir.path().join("test.db");
+        let storage = FileSystemStorage::new_with_db(
+            temp_dir.path().to_path_buf(),
+            db_path.to_str().unwrap()
+        ).await.unwrap();
         storage.ensure_directories().await.unwrap();
         (storage, temp_dir)
     }
@@ -259,12 +270,72 @@ mod tests {
     #[tokio::test]
     async fn test_get_blob_path_structure() {
         let temp_dir = TempDir::new().unwrap();
-        let storage = FileSystemStorage::new(temp_dir.path().to_path_buf());
+        let db_path = temp_dir.path().join("test.db");
+        let storage = FileSystemStorage::new_with_db(
+            temp_dir.path().to_path_buf(),
+            db_path.to_str().unwrap()
+        ).await.unwrap();
         
         let hash = BlobHash::new("b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553".to_string()).unwrap();
         let path = storage.get_blob_path(&hash);
         
         let path_str = path.to_string_lossy();
         assert!(path_str.contains("/b1/67/b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553"));
+    }
+
+    #[tokio::test]
+    async fn test_list_persists_across_restarts() {
+        let temp_dir = TempDir::new().unwrap();
+        let db_path = temp_dir.path().join("test.db");
+        
+        // First instance - upload a file
+        let storage1 = FileSystemStorage::new_with_db(
+            temp_dir.path().to_path_buf(),
+            db_path.to_str().unwrap()
+        ).await.unwrap();
+        
+        storage1.ensure_directories().await.unwrap();
+        
+        let data1 = b"First test file";
+        let descriptor1 = storage1.put_with_owner(
+            data1.to_vec(),
+            Some("text/plain".to_string()),
+            "test_pubkey_1",
+            "http://localhost:3000"
+        ).await.unwrap();
+        
+        let data2 = b"Second test file";
+        let descriptor2 = storage1.put_with_owner(
+            data2.to_vec(),
+            Some("text/plain".to_string()),
+            "test_pubkey_2",
+            "http://localhost:3000"
+        ).await.unwrap();
+        
+        // Verify list works in first instance
+        let blobs = storage1.list_by_pubkey("test_pubkey_1", "http://localhost:3000").await.unwrap();
+        assert_eq!(blobs.len(), 1);
+        assert_eq!(blobs[0].sha256, descriptor1.sha256);
+        
+        drop(storage1); // Simulate server restart
+        
+        // Second instance - should still have the data
+        let storage2 = FileSystemStorage::new_with_db(
+            temp_dir.path().to_path_buf(),
+            db_path.to_str().unwrap()
+        ).await.unwrap();
+        
+        // List should return the uploaded files
+        let blobs1 = storage2.list_by_pubkey("test_pubkey_1", "http://localhost:3000").await.unwrap();
+        assert_eq!(blobs1.len(), 1);
+        assert_eq!(blobs1[0].sha256, descriptor1.sha256);
+        
+        let blobs2 = storage2.list_by_pubkey("test_pubkey_2", "http://localhost:3000").await.unwrap();
+        assert_eq!(blobs2.len(), 1);
+        assert_eq!(blobs2[0].sha256, descriptor2.sha256);
+        
+        // Unknown pubkey should return empty list
+        let blobs3 = storage2.list_by_pubkey("unknown_pubkey", "http://localhost:3000").await.unwrap();
+        assert_eq!(blobs3.len(), 0);
     }
 }

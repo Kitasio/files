@@ -15,14 +15,19 @@ use crate::storage::FileSystemStorage;
 /// - HEAD "/:hash" - Get blob metadata by SHA256 hash
 /// - PUT "/upload" - Upload blob with authorization
 /// - DELETE "/:hash" - Delete blob with authorization
-pub fn create_router() -> Router {
+pub async fn create_router() -> Router {
     let config = AppConfig::from_env().expect("Failed to load configuration from .env");
     
     let storage_path = PathBuf::from(&config.storage_path);
-    let storage = Arc::new(FileSystemStorage::new(storage_path));
+    let storage = FileSystemStorage::new_with_db(storage_path, &config.metadata_db_path)
+        .await
+        .expect("Failed to initialize storage");
+    
+    // Ensure storage directories exist
+    storage.ensure_directories().await.expect("Failed to create storage directories");
     
     let state = Arc::new(AppState {
-        storage: storage as Arc<dyn crate::storage::BlobStorage>,
+        storage: Arc::new(storage) as Arc<dyn crate::storage::BlobStorage>,
         config,
     });
 
@@ -49,7 +54,7 @@ pub fn create_router() -> Router {
 /// Returns an error if the server fails to bind to the address or encounters
 /// a runtime error during operation.
 pub async fn run_server() -> Result<(), std::io::Error> {
-    let app = create_router();
+    let app = create_router().await;
     let address = "0.0.0.0:3000";
     let listener = tokio::net::TcpListener::bind(address).await?;
     
@@ -66,7 +71,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_router_has_home_route() {
-        let app = create_router();
+        let app = create_router().await;
         let server = TestServer::new(app).expect("Failed to create test server");
         
         let response = server.get("/").await;
@@ -76,7 +81,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_home_route_returns_html() {
-        let app = create_router();
+        let app = create_router().await;
         let server = TestServer::new(app).expect("Failed to create test server");
         
         let response = server.get("/").await;
@@ -87,7 +92,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_cors_headers_on_home() {
-        let app = create_router();
+        let app = create_router().await;
         let server = TestServer::new(app).expect("Failed to create test server");
         
         let response = server.get("/").await;

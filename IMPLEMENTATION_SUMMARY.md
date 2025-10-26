@@ -300,11 +300,11 @@ curl -X DELETE http://localhost:3000/$HASH \
 
 ## 🔮 Future Enhancements (Not Implemented)
 
-- [ ] GET /list/:pubkey endpoint (metadata tracking needed)
+- [x] GET /list/:pubkey endpoint (metadata tracking needed)
 - [ ] Range requests (RFC 7233) - headers present, parsing not implemented
 - [ ] Blob proxying/redirection (3xx responses)
-- [ ] Authorization for GET requests (optional)
-- [ ] Metadata database (for tracking uploads by pubkey)
+- [x] Authorization for GET requests (optional)
+- [x] Metadata database (for tracking uploads by pubkey)
 - [ ] SQLite storage backend option
 - [ ] IPFS/CDN integration
 - [ ] Rate limiting

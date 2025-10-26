@@ -193,7 +193,7 @@ pub async fn list_blobs(
     State(state): State<Arc<AppState>>,
     Path(pubkey): Path<String>,
 ) -> Result<Json<Vec<BlobDescriptor>>, BlossomError> {
-    let blobs = state.storage.list_by_pubkey(&pubkey).await
+    let blobs = state.storage.list_by_pubkey(&pubkey, &state.config.server_url).await
         .map_err(|e| BlossomError::InternalError(e.to_string()))?;
     
     Ok(Json(blobs))
@@ -210,7 +210,11 @@ mod tests {
 
     async fn create_test_app() -> (Router, TempDir, String) {
         let temp_dir = TempDir::new().unwrap();
-        let storage = FileSystemStorage::new(temp_dir.path().to_path_buf());
+        let db_path = temp_dir.path().join("test.db");
+        let storage = FileSystemStorage::new_with_db(
+            temp_dir.path().to_path_buf(),
+            db_path.to_str().unwrap()
+        ).await.unwrap();
         storage.ensure_directories().await.unwrap();
 
         let test_data = b"hello world test data";
@@ -226,6 +230,7 @@ mod tests {
 
         let config = AppConfig {
             storage_path: temp_dir.path().to_string_lossy().to_string(),
+            metadata_db_path: temp_dir.path().join("test.db").to_string_lossy().to_string(),
             allowed_pubkeys: vec!["test_pubkey".to_string()].into_iter().collect(),
             server_url: "http://localhost:3000".to_string(),
             require_auth_for_get: false,

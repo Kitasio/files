@@ -3,7 +3,7 @@ use files::create_router;
 
 #[tokio::test]
 async fn test_full_server_integration() {
-    let app = create_router();
+    let app = create_router().await;
     let server = TestServer::new(app).expect("Failed to create test server");
     
     let response = server.get("/").await;
@@ -14,7 +14,7 @@ async fn test_full_server_integration() {
 
 #[tokio::test]
 async fn test_home_page_returns_valid_html() {
-    let app = create_router();
+    let app = create_router().await;
     let server = TestServer::new(app).expect("Failed to create test server");
     
     let response = server.get("/").await;
