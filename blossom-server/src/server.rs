@@ -2,7 +2,7 @@ use axum::{routing::{get, put}, Router};
 use std::sync::Arc;
 use std::path::PathBuf;
 use tower::ServiceBuilder;
-use crate::handlers::{home::home_handler, blob::{get_blob, head_blob, upload_blob, delete_blob, list_blobs, AppState}};
+use crate::handlers::{home::home_handler, blob::{get_blob, head_blob, upload_blob, delete_blob, list_blobs, head_upload_requirements, AppState}};
 use crate::middleware::cors::create_cors_layer;
 use crate::models::AppConfig;
 use crate::storage::FileSystemStorage;
@@ -14,6 +14,7 @@ use crate::storage::FileSystemStorage;
 /// - GET "/:hash" - Get blob by SHA256 hash
 /// - HEAD "/:hash" - Get blob metadata by SHA256 hash
 /// - PUT "/upload" - Upload blob with authorization
+/// - HEAD "/upload" - Check upload requirements (BUD-06)
 /// - DELETE "/:hash" - Delete blob with authorization
 pub async fn create_router() -> Router {
     let config = AppConfig::from_env().expect("Failed to load configuration from .env");
@@ -33,7 +34,7 @@ pub async fn create_router() -> Router {
 
     Router::new()
         .route("/", get(home_handler))
-        .route("/upload", put(upload_blob))
+        .route("/upload", put(upload_blob).head(head_upload_requirements))
         .route("/list/:pubkey", get(list_blobs))
         .route("/:hash", 
             get(get_blob)

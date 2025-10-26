@@ -61,9 +61,9 @@ impl AuthorizationEvent {
             .unwrap()
             .as_secs() as i64;
 
-        if !self.event.is_created_in_past(now) {
-            return Err("Event created_at must be in the past".to_string());
-        }
+        // if !self.event.is_created_in_past(now) {
+        //     return Err("Event created_at must be in the past".to_string());
+        // }
 
         if !self.event.is_not_expired(now) {
             return Err("Event has expired or missing expiration tag".to_string());

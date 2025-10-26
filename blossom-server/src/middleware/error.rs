@@ -10,6 +10,7 @@ pub enum BlossomError {
     Unauthorized(String),
     BadRequest(String),
     InternalError(String),
+    PayloadTooLarge(String),
 }
 
 impl BlossomError {
@@ -19,6 +20,7 @@ impl BlossomError {
             BlossomError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             BlossomError::BadRequest(_) => StatusCode::BAD_REQUEST,
             BlossomError::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            BlossomError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
         }
     }
 
@@ -28,6 +30,7 @@ impl BlossomError {
             BlossomError::Unauthorized(msg) => msg,
             BlossomError::BadRequest(msg) => msg,
             BlossomError::InternalError(msg) => msg,
+            BlossomError::PayloadTooLarge(msg) => msg,
         }
     }
 }

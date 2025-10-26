@@ -199,6 +199,88 @@ pub async fn list_blobs(
     Ok(Json(blobs))
 }
 
+pub async fn head_upload_requirements(
+    State(state): State<Arc<AppState>>,
+    auth: OptionalAuth,
+    headers: HeaderMap,
+) -> Result<Response, BlossomError> {
+    // Extract X-SHA-256 header
+    let sha256_header = headers
+        .get("X-SHA-256")
+        .or_else(|| headers.get("x-sha-256"));
+    
+    let sha256 = if let Some(header_value) = sha256_header {
+        let hash_str = header_value
+            .to_str()
+            .map_err(|_| BlossomError::BadRequest("Invalid X-SHA-256 header format".to_string()))?;
+        
+        // Validate hash format
+        BlobHash::new(hash_str.to_string())
+            .map_err(|e| BlossomError::BadRequest(format!("Invalid X-SHA-256 header format: {}", e)))?
+    } else {
+        return Err(BlossomError::BadRequest("Missing X-SHA-256 header".to_string()));
+    };
+    
+    // Extract X-Content-Length header
+    let content_length_header = headers
+        .get("X-Content-Length")
+        .or_else(|| headers.get("x-content-length"));
+    
+    let content_length = if let Some(header_value) = content_length_header {
+        let length_str = header_value
+            .to_str()
+            .map_err(|_| BlossomError::BadRequest("Invalid X-Content-Length header format".to_string()))?;
+        
+        length_str.parse::<u64>()
+            .map_err(|_| BlossomError::BadRequest("X-Content-Length must be a valid number".to_string()))?
+    } else {
+        return Err(BlossomError::BadRequest("Missing X-Content-Length header".to_string()));
+    };
+    
+    // Extract X-Content-Type header (optional)
+    let _content_type = headers
+        .get("X-Content-Type")
+        .or_else(|| headers.get("x-content-type"))
+        .and_then(|h| h.to_str().ok())
+        .map(|s| s.to_string());
+    
+    // Check if authorization is required or provided
+    if let Some(event) = &auth.event {
+        // Validate authorization event
+        event.validate_verb(AuthVerb::Upload)
+            .map_err(|e| BlossomError::Unauthorized(e))?;
+        
+        // Check if pubkey is authorized
+        if !state.config.is_authorized(event.pubkey()) {
+            return Err(BlossomError::Unauthorized("Pubkey not authorized".to_string()));
+        }
+        
+        // Validate that the hash matches the x tag
+        let x_tags = event.event.get_x_tags();
+        if !x_tags.contains(&sha256.to_string()) {
+            return Err(BlossomError::Unauthorized(
+                "Hash does not match x tag in authorization event".to_string()
+            ));
+        }
+    } else {
+        // If no auth provided, check if it's required
+        // For now, we always require auth for uploads
+        return Err(BlossomError::Unauthorized("Authorization required for uploading".to_string()));
+    }
+    
+    // Check file size limit
+    if content_length > state.config.max_upload_size {
+        return Err(BlossomError::PayloadTooLarge(format!(
+            "File too large: {} bytes (max: {} bytes)",
+            content_length,
+            state.config.max_upload_size
+        )));
+    }
+    
+    // All checks passed
+    Ok(StatusCode::OK.into_response())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

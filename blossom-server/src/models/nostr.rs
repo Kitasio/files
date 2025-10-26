@@ -17,7 +17,7 @@ impl NostrEvent {
     }
 
     pub fn is_created_in_past(&self, now: i64) -> bool {
-        self.created_at < now
+        self.created_at <= now
     }
 
     pub fn get_expiration(&self) -> Option<i64> {
